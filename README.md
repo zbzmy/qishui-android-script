@@ -109,6 +109,10 @@ cd C:\Users\79000\Desktop\qishuiAScriptProject-android
 .\.venv\Scripts\python.exe dev.py stop
 ```
 
+> 截图（`dev.py shot`、`panel.py` 的平板画面）依赖 AScript 的**录屏授权**。没授权时截出来是全黑图，可在设备上执行
+> `from ascript.android.screen import set_source, SOURCE_MEDIA_PROJECTION; set_source(SOURCE_MEDIA_PROJECTION)` 触发授权；
+> OCR 不受影响（走 AScript 内部识别通道）。
+
 上传新代码：
 
 ```powershell
@@ -151,15 +155,16 @@ cd C:\Users\79000\Desktop\qishuiAScriptProject-android
 
 ## 截图存档
 
-实测截图放在 `docs/screenshots/`（JPEG，压缩后约 2MB）：
+实测截图放在 `docs/screenshots/`（JPEG，压缩后约 2.4MB）：
 
 | 文件 | 内容 |
 | --- | --- |
+| `live_1_idle.jpg` ~ `live_4_stopped.jpg` | 实机复测：待机 → 设置弹窗 → 运行中(已领 1 次) → 已停止 |
 | `tab1.jpg` ~ `tab6.jpg` | 平板悬浮控制条：待机 / 运行 / 停止 / 设置弹窗 |
 | `run1.jpg` ~ `run3.jpg` | 领取过程与计数变化 |
 | `wake.jpg` / `m3_a.jpg` ~ `m3_c.jpg` | 亮屏与 mode(3) 悬浮窗验证 |
 | `cfg1.jpg` / `stop1.jpg` / `now.jpg` | 设置、停止、当时画面 |
 
-![平板控制条](docs/screenshots/tab1.jpg)
+![平板控制条](docs/screenshots/live_1_idle.jpg)
 
-![领取过程](docs/screenshots/run2.jpg)
+![运行中](docs/screenshots/live_3_running.jpg)
