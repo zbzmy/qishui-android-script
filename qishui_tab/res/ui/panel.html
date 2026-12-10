@@ -57,7 +57,7 @@
     </div>
     <div class="btns">
       <button class="primary" id="btnStart" onclick="tap('start')">开始</button>
-      <button class="danger"  id="btnStop"  onclick="tap('stop')" disabled>停止</button>
+      <button class="danger"  id="btnStop"  onclick="tap('stop')">停止</button>
       <button class="ghost"   onclick="tap('config')">设置</button>
       <button class="close"   onclick="tap('close')">✕</button>
     </div>
@@ -76,7 +76,8 @@
     document.getElementById('tip').textContent = s.tip || (running ? '正在自动领取时长…' : '点「开始」自动领取时长');
     document.getElementById('dot').className = running ? 'dot on' : 'dot';
     document.getElementById('btnStart').disabled = running;
-    document.getElementById('btnStop').disabled = !running;
+    // 停止按钮始终可点：刚点「开始」的一瞬间界面还没推到 running，
+    // 若这里禁用会吞掉用户紧接着的「停止」点击（见 tests 里的快速停止用例）
   };
 </script>
 </body>

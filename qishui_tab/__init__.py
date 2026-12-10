@@ -64,6 +64,17 @@ def set_state(**kw):
         STATE.update(kw)
 
 
+def push_state():
+    """立即把最新状态推给控制条，不等主线程的 1 秒轮询"""
+    try:
+        with LOCK:
+            payload = json.dumps(STATE, ensure_ascii=False)
+        if WIN is not None:
+            WIN.call("setState(%s)" % payload)
+    except Exception as e:
+        elog("push_state 失败: %s" % e)
+
+
 # 控制条自己会出现在截图里，OCR 扫全屏时可能把自己的文案当成页面文字，
 # 所以显示前把关键词拆开（视觉上几乎无差别，识别不到整词）
 TIP_REPLACE = [
@@ -168,6 +179,20 @@ def nap(seconds):
     return not STOP_FLAG.is_set()
 
 
+def wait_app(timeout_ms=20000):
+    """等汽水音乐到前台；分段等待，期间可被「停止」打断"""
+    end = time.time() + timeout_ms / 1000.0
+    while time.time() < end:
+        if STOP_FLAG.is_set():
+            return False
+        try:
+            if system.wait_for_package(APP_BUNDLE_ID, 500):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def back_to_app(max_try=3):
     """误触跳转到浏览器 / 应用市场 / 详情页时，自动退回汽水音乐"""
     for _ in range(max_try):
@@ -187,7 +212,7 @@ def back_to_app(max_try=3):
             action.Key.home()
             time.sleep(1)
             system.open(APP_BUNDLE_ID)
-            system.wait_for_package(APP_BUNDLE_ID, 15000)
+            wait_app(15000)
             time.sleep(3)
         except Exception as e:
             log("重启 App 异常: %s" % e)
@@ -234,7 +259,7 @@ def ensure_app():
         if not nap(1.5):
             return False
         system.open(APP_BUNDLE_ID)
-        if not system.wait_for_package(APP_BUNDLE_ID, 20000):
+        if not wait_app(20000):
             log("启动超时，可能被系统拦截启动")
             return False
         if not nap(4):
@@ -490,10 +515,12 @@ def main():
     @WIN.on("start")
     def _on_start(value):
         start_task()
+        push_state()
 
     @WIN.on("stop")
     def _on_stop(value):
         stop_task()
+        push_state()
 
     @WIN.on("config")
     def _on_config(value):

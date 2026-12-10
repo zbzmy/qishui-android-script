@@ -192,6 +192,33 @@ def test_tab_double_start():
     ns["STATE"]["running"] = False
 
 
+def test_tab_stop_button_always_enabled():
+    print("\n=== qishui_tab 停止按钮始终可点 ===")
+    html_path = os.path.join(ROOT, "qishui_tab", "res", "ui", "panel.html")
+    with open(html_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    stop_line = [ln for ln in html.splitlines() if 'id="btnStop"' in ln]
+    check("html: 停止按钮没有 disabled 属性",
+          bool(stop_line) and "disabled" not in stop_line[0], stop_line)
+    check("html: JS 不再按 running 禁用停止按钮",
+          "btnStop').disabled" not in html.replace(" ", ""))
+
+
+def test_tab_push_state():
+    print("\n=== qishui_tab 点击后立即推送状态 ===")
+    sim = harness.Sim()
+    harness.install(sim)
+    ns = load_module("qishui_tab/__init__.py", "qishui_tab_push", strip_main=True)
+
+    FakeWin = sys.modules["ascript.android.ui"].WebWindow
+    win = FakeWin("/fake/res/ui/panel.html")
+    ns["WIN"] = win
+    ns["STATE"].update({"running": True, "success": 2, "status": "运行中", "tip": "x"})
+    ns["push_state"]()
+    check("push_state: 立即调用 setState", len(win.calls) == 1 and "setState" in win.calls[0], win.calls)
+    check("push_state: 内容带最新状态", '"success": 2' in win.calls[0], win.calls[0][:120])
+
+
 def main():
     tests = [
         test_android_headless,
@@ -201,6 +228,8 @@ def main():
         test_tab_ui_flow,
         test_tab_stop_before_run,
         test_tab_double_start,
+        test_tab_stop_button_always_enabled,
+        test_tab_push_state,
     ]
     for fn in tests:
         try:
