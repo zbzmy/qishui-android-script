@@ -2,7 +2,9 @@
 import json
 from ascript_mcp import device as D
 
-D.connect("192.168.1.6", 9096)
+from config import IP, PORT
+
+D.connect(IP, PORT)
 
 CODES = {
     "list": "import os\np='/storage/emulated/0/airscript/model/qishuiTab'\n"

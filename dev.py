@@ -16,8 +16,7 @@ import pathlib
 
 from ascript_mcp import device as D
 
-IP = "192.168.1.6"
-PORT = 9096
+from config import IP, PORT, shot_path
 
 
 def p(obj):
@@ -39,7 +38,7 @@ def main():
     elif cmd == "shot":
         import base64
         r = D.screen_capture()
-        out = sys.argv[2] if len(sys.argv) > 2 else "shot.png"
+        out = sys.argv[2] if len(sys.argv) > 2 else shot_path("shot.png")
         data = base64.b64decode(r["base64"])
         pathlib.Path(out).write_bytes(data)
         print("SAVED:", out, r.get("size_bytes"), "bytes")

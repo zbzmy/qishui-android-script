@@ -12,6 +12,22 @@
 | 汽水音乐 | 安卓版，包名 `com.luna.music`（注意与 iOS 的 `com.soda.music` 不同） |
 | 平板地址 | `192.168.1.6:9096`（同一 Wi-Fi 下） |
 
+### 改平板地址
+
+地址只在 `config.py` 里维护，不用改一堆脚本：
+
+```python
+IP = "192.168.1.6"
+PORT = 9096
+```
+
+临时换一台设备也可以直接用环境变量覆盖：
+
+```powershell
+$env:QISHUI_IP = "192.168.1.8"
+.\.venv\Scripts\python.exe panel.py
+```
+
 ## 控制面板（推荐日常用法）
 
 双击 **`启动控制面板.bat`**，浏览器会自动打开 `http://127.0.0.1:8765`。界面里能：
@@ -56,6 +72,8 @@ qishuiAScriptProject-android/
 ├── panel.py               # 本机网页控制台（Flask，默认 127.0.0.1:8765）
 ├── 启动控制面板.bat        # 双击即可起控制台并打开浏览器
 ├── dev.py                 # 本机调试桥：命令行直连平板，替代 MCP 客户端
+├── config.py              # 平板地址 / 截图目录（支持 QISHUI_IP 环境变量覆盖）
+├── docs/screenshots/      # 实测截图存档（JPEG，压缩后约 2MB）
 ├── tests/                 # 本机离线测试（mock 设备，不需要平板）
 ├── .venv/                 # 仅本机调试用，不参与设备端运行
 └── README.md
@@ -130,3 +148,18 @@ cd C:\Users\79000\Desktop\qishuiAScriptProject-android
 - 广告中间可能弹「再看 xx 秒继续解锁 第 N 天 VIP」的挽留框，脚本会自动点「继续观看」，弹「坚持退出」则是额度用完的信号。
 - 平板需保持亮屏、AScript 不被后台清理（设置 → 应用 → AScript → 耗电管理 → 允许后台活动）。
 - 进广告后有一段 `AD_GRACE`（默认 8 秒）宽限期：广告页还没渲染出倒计时/广告标识时只等待、不按返回，避免把广告退掉。面板参数里暂未暴露，需要改就改两版 `__init__.py` 顶部的常量。
+
+## 截图存档
+
+实测截图放在 `docs/screenshots/`（JPEG，压缩后约 2MB）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `tab1.jpg` ~ `tab6.jpg` | 平板悬浮控制条：待机 / 运行 / 停止 / 设置弹窗 |
+| `run1.jpg` ~ `run3.jpg` | 领取过程与计数变化 |
+| `wake.jpg` / `m3_a.jpg` ~ `m3_c.jpg` | 亮屏与 mode(3) 悬浮窗验证 |
+| `cfg1.jpg` / `stop1.jpg` / `now.jpg` | 设置、停止、当时画面 |
+
+![平板控制条](docs/screenshots/tab1.jpg)
+
+![领取过程](docs/screenshots/run2.jpg)

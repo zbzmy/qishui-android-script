@@ -6,7 +6,9 @@ import time
 
 from ascript_mcp import device as D
 
-D.connect("192.168.1.6", 9096)
+from config import IP, PORT, shot_path
+
+D.connect(IP, PORT)
 
 CLEAN = "import os\np='/storage/emulated/0/qishui_dbg.log'\n" \
         "os.path.exists(p) and os.remove(p)\n_result='cleaned'\n"
@@ -24,5 +26,5 @@ READ = "p='/storage/emulated/0/qishui_dbg.log'\n" \
 print(D.eval_python(READ))
 
 r = D.screen_capture()
-pathlib.Path("tab2.png").write_bytes(base64.b64decode(r["base64"]))
+pathlib.Path(shot_path("tab2.png")).write_bytes(base64.b64decode(r["base64"]))
 print("shot saved")

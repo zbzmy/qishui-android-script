@@ -2,7 +2,9 @@
 """在设备上逐条验证 UI 相关 import 是否可用"""
 from ascript_mcp import device as D
 
-D.connect("192.168.1.6", 9096)
+from config import IP, PORT
+
+D.connect(IP, PORT)
 
 CASES = [
     "from ascript.android.ui import WebWindow\n_result='ok WebWindow'",

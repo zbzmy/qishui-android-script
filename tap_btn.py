@@ -6,7 +6,9 @@ import time
 
 from ascript_mcp import device as D
 
-D.connect("192.168.1.6", 9096)
+from config import IP, PORT, shot_path
+
+D.connect(IP, PORT)
 
 
 def tap(x, y):
@@ -17,7 +19,7 @@ def tap(x, y):
 
 def shot(name):
     r = D.screen_capture()
-    pathlib.Path(name).write_bytes(base64.b64decode(r["base64"]))
+    pathlib.Path(shot_path(name)).write_bytes(base64.b64decode(r["base64"]))
     print("shot", name)
 
 

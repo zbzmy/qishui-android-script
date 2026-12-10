@@ -21,8 +21,8 @@ from flask import Flask, Response, jsonify, request
 
 from ascript_mcp import device as D
 
-IP = "192.168.1.6"
-PORT = 9096
+from config import IP, PORT
+
 PROJECT = "qishuiAndroid"
 
 ROOT = pathlib.Path(__file__).resolve().parent
