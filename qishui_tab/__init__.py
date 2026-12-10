@@ -32,6 +32,7 @@ DEFAULT_ROUNDS = 30        # 本轮最多成功领取多少次
 MAX_IDLE_ROUNDS = 8        # 连续多少轮没有进展就认为额度用完，退出
 MAX_JUMP_RECOVER = 5       # 误触跳转连续发生多少次就主动收场
 AD_MAX_WAIT = 75           # 单条广告最长等待（秒）
+AD_GRACE = 8               # 刚点进广告后的宽限期（秒）：期间只等不按返回
 POLL = 2                   # 轮询间隔（秒）
 
 # OCR 匹配用正则（容忍识别误差）
@@ -52,6 +53,7 @@ STOP_FLAG = threading.Event()
 ALIVE = threading.Event()
 ALIVE.set()
 WIN = None
+AD_ENTERED_AT = 0.0        # 最近一次点进广告的时间戳（用于宽限期判断）
 
 
 ERR_LOG = "/storage/emulated/0/qishui_tab_err.log"
@@ -156,6 +158,16 @@ def in_banner_band(y):
     return y > H * 0.86 or y < H * 0.03
 
 
+def nap(seconds):
+    """可被「停止」打断的 sleep：返回 False 表示中途收到停止指令"""
+    end = time.time() + seconds
+    while time.time() < end:
+        if STOP_FLAG.is_set():
+            return False
+        time.sleep(min(0.5, max(0.05, end - time.time())))
+    return not STOP_FLAG.is_set()
+
+
 def back_to_app(max_try=3):
     """误触跳转到浏览器 / 应用市场 / 详情页时，自动退回汽水音乐"""
     for _ in range(max_try):
@@ -211,7 +223,7 @@ def exists(pattern, rect=None):
 
 # ============== 业务步骤 ==============
 def ensure_app():
-    """确保汽水音乐在前台，并跳过开屏广告"""
+    """确保汽水音乐在前台，并跳过开屏广告；返回 False 表示停止或启动失败"""
     cur = fg()
     if cur != APP_BUNDLE_ID:
         log("启动 %s" % APP_NAME)
@@ -219,17 +231,22 @@ def ensure_app():
             action.Key.home()
         except Exception:
             pass
-        time.sleep(1.5)
+        if not nap(1.5):
+            return False
         system.open(APP_BUNDLE_ID)
         if not system.wait_for_package(APP_BUNDLE_ID, 20000):
             log("启动超时，可能被系统拦截启动")
             return False
-        time.sleep(4)
+        if not nap(4):
+            return False
 
     for _ in range(5):
+        if STOP_FLAG.is_set():
+            return False
         if exists(RE_SKIP, rect=top_right_rect(0.12)):
             click_text(RE_SKIP, rect=top_right_rect(0.12))
-            time.sleep(2)
+            if not nap(2):
+                return False
         else:
             break
     return True
@@ -237,6 +254,7 @@ def ensure_app():
 
 def enter_ad():
     """点右上角「免 x天」入口，进入广告"""
+    global AD_ENTERED_AT
     if fg() != APP_BUNDLE_ID:
         log("当前不在汽水音乐（%s），先恢复" % fg())
         back_to_app()
@@ -245,6 +263,7 @@ def enter_ad():
         hit = Ocr.find(r"免", rect=top_right_rect(0.10))
         if hit:
             tap(hit.get("center_x"), hit.get("center_y"))
+            AD_ENTERED_AT = time.time()
             log("点「免」入口 (%.0f,%.0f)" % (hit.get("center_x"), hit.get("center_y")))
             return True
     except Exception as e:
@@ -252,6 +271,7 @@ def enter_ad():
 
     x, y = int(W * 0.89), int(H * 0.043)
     tap(x, y)
+    AD_ENTERED_AT = time.time()
     log("按坐标点「免」入口 (%d,%d)" % (x, y))
     return True
 
@@ -301,7 +321,13 @@ def claim_once():
     if exists(RE_AD_MARK, rect=scan_rect()):
         return "waiting"
 
+    # 既没有倒计时、也没有「免」入口：多半是被误触拉进了广告落地页（App 内 WebView）
+    # 但刚点进广告的几秒内，广告页可能还没渲染出倒计时/广告标识，此时不能按返回，
+    # 否则会把广告退掉、白丢一次领取机会，所以在宽限期内只等待。
     if not exists(r"免", rect=top_right_rect(0.10)):
+        if time.time() - AD_ENTERED_AT < AD_GRACE:
+            log("广告页加载中，先等待")
+            return "waiting"
         log("不见「免」入口，按返回键退出落地页")
         try:
             action.Key.back()
@@ -315,7 +341,6 @@ def claim_once():
 
 # ============== worker ==============
 def run_task():
-    STOP_FLAG.clear()
     success = 0
     set_state(running=True, success=0, status="启动中", tip="正在打开汽水音乐…")
     try:
@@ -325,8 +350,15 @@ def run_task():
         except Exception:
             pass
 
+        if STOP_FLAG.is_set():
+            set_state(status="已停止", tip="已手动停止")
+            return
+
         if not ensure_app():
-            set_state(status="启动失败", tip="无法进入汽水音乐，请手动打开 App 后重试")
+            if STOP_FLAG.is_set():
+                set_state(status="已停止", tip="已手动停止")
+            else:
+                set_state(status="启动失败", tip="无法进入汽水音乐，请手动打开 App 后重试")
             return
 
         rounds = load_rounds()
@@ -347,7 +379,8 @@ def run_task():
                 if jumped >= MAX_JUMP_RECOVER:
                     log("误触过多（%d 次），主动结束" % jumped)
                     break
-                time.sleep(2)
+                if not nap(2):
+                    break
                 continue
 
             if state == "claimed":
@@ -357,7 +390,8 @@ def run_task():
                 deadline = 0
                 set_state(success=success)
                 log("已成功领取 %d 次，等待下一条广告" % success)
-                time.sleep(2)
+                if not nap(2):
+                    break
                 continue
 
             if state == "waiting":
@@ -368,7 +402,8 @@ def run_task():
                     log("单条广告等待超时，尝试重新进入")
                     idle += 1
                     deadline = 0
-                time.sleep(POLL)
+                if not nap(POLL):
+                    break
                 continue
 
             if exists(USED_UP, rect=scan_rect()):
@@ -379,7 +414,8 @@ def run_task():
             idle += 1
             log("第 %d 次没找到广告入口（连续 %d/%d）" % (success, idle, MAX_IDLE_ROUNDS))
             enter_ad()
-            time.sleep(4)
+            if not nap(4):
+                break
 
         if STOP_FLAG.is_set():
             set_state(status="已停止", tip="已手动停止，本轮共领 %d 次" % success)
@@ -403,6 +439,10 @@ def start_task():
     with LOCK:
         if STATE.get("running"):
             return
+        # 先占位再起线程：避免「双击开始」起出两个 worker；
+        # 同时在这里清停止标志，而不是在 run_task 里清（否则刚点的「停止」会被抹掉）
+        STATE["running"] = True
+        STOP_FLAG.clear()
     t = threading.Thread(target=run_task)
     t.daemon = True
     t.start()

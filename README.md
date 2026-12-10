@@ -56,6 +56,7 @@ qishuiAScriptProject-android/
 ├── panel.py               # 本机网页控制台（Flask，默认 127.0.0.1:8765）
 ├── 启动控制面板.bat        # 双击即可起控制台并打开浏览器
 ├── dev.py                 # 本机调试桥：命令行直连平板，替代 MCP 客户端
+├── tests/                 # 本机离线测试（mock 设备，不需要平板）
 ├── .venv/                 # 仅本机调试用，不参与设备端运行
 └── README.md
 ```
@@ -96,6 +97,17 @@ cd C:\Users\79000\Desktop\qishuiAScriptProject-android
 .\.venv\Scripts\python.exe -c "from ascript_mcp import device as D; import pathlib; D.connect('192.168.1.6',9096); print(D.upload_file('qishuiAndroid','__init__.py',pathlib.Path(r'qishui_android\__init__.py').read_bytes()))"
 ```
 
+## 本机测试（不需要平板）
+
+`tests/` 里自带一套 mock 设备（伪造 `ascript.*` 与 `ascript_mcp.device`），离屏就能跑完整流程：
+
+```powershell
+.\.venv\Scripts\python.exe tests\run_tests.py    # 两版脚本的逻辑回归（领取/误触/超时/宽限期/停止）
+.\.venv\Scripts\python.exe tests\test_panel.py   # 控制面板接口回归
+```
+
+改完代码先跑这两个，再去平板上实测。
+
 ## 防误触跳转（自动退出 + 自动恢复）
 
 广告页底部有整条「立即下载」、全屏「查看详情」，误点会把界面带离广告流程。脚本做了三层兜底，实测可用：
@@ -117,3 +129,4 @@ cd C:\Users\79000\Desktop\qishuiAScriptProject-android
 - 「领取成功」按钮文案在部分广告里是「领取成功 X」（X 是关闭按钮），OCR 正则要留容错。
 - 广告中间可能弹「再看 xx 秒继续解锁 第 N 天 VIP」的挽留框，脚本会自动点「继续观看」，弹「坚持退出」则是额度用完的信号。
 - 平板需保持亮屏、AScript 不被后台清理（设置 → 应用 → AScript → 耗电管理 → 允许后台活动）。
+- 进广告后有一段 `AD_GRACE`（默认 8 秒）宽限期：广告页还没渲染出倒计时/广告标识时只等待、不按返回，避免把广告退掉。面板参数里暂未暴露，需要改就改两版 `__init__.py` 顶部的常量。

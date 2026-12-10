@@ -31,6 +31,7 @@ MAX_ROUNDS = 30        # 最多成功领取多少次
 MAX_IDLE_ROUNDS = 8    # 连续多少轮没有进展就认为额度用完，退出
 MAX_JUMP_RECOVER = 5   # 误触跳转连续发生多少次就主动收场（防止反复跳广告页）
 AD_MAX_WAIT = 75       # 单条广告最长等待（秒）
+AD_GRACE = 8           # 刚点进广告后的宽限期（秒）：期间只等不按返回
 POLL = 2               # 轮询间隔（秒）
 
 # OCR 匹配用正则（容忍识别误差）
@@ -43,6 +44,7 @@ RE_GIVE_UP = r"(坚持退出|放弃奖励)"        # 挽留弹窗的退出按钮
 USED_UP = r"(今日.*(领完|上限)|明天再来|已领完)"
 
 W, H = 1840, 2800
+AD_ENTERED_AT = 0.0    # 最近一次点进广告的时间戳（用于宽限期判断）
 
 
 # ============== 工具函数 ==============
@@ -71,6 +73,11 @@ def top_right_rect(bottom_ratio=0.10):
 def center_rect():
     """屏幕中部区域（奖励弹窗）"""
     return [int(W * 0.10), int(H * 0.25), int(W * 0.90), int(H * 0.75)]
+
+
+def scan_rect():
+    """全屏扫描区域：去掉底部 14%（下载条在这），避免把广告条当页面内容"""
+    return [0, 0, W, int(H * 0.86)]
 
 
 def tap(x, y):
@@ -185,6 +192,7 @@ def ensure_app():
 
 def enter_ad():
     """点右上角「免 x天」入口，进入广告"""
+    global AD_ENTERED_AT
     if fg() != APP_BUNDLE_ID:
         log("当前不在汽水音乐（%s），先恢复" % fg())
         back_to_app()
@@ -194,6 +202,7 @@ def enter_ad():
         hit = Ocr.find(r"免", rect=top_right_rect(0.10))
         if hit:
             tap(hit.get("center_x"), hit.get("center_y"))
+            AD_ENTERED_AT = time.time()
             log("点击「免」入口 (%.0f,%.0f)" % (hit.get("center_x"), hit.get("center_y")))
             return True
     except Exception as e:
@@ -202,6 +211,7 @@ def enter_ad():
     # 兜底：按比例点右上角
     x, y = int(W * 0.89), int(H * 0.043)
     tap(x, y)
+    AD_ENTERED_AT = time.time()
     log("按坐标点「免」入口 (%d,%d)" % (x, y))
     return True
 
@@ -253,11 +263,16 @@ def claim_once():
         return "waiting"
 
     # 还在广告里（只是倒计时那一行 OCR 没认全）：别急着按返回，等着就行
-    if exists(RE_AD_MARK):
+    if exists(RE_AD_MARK, rect=scan_rect()):
         return "waiting"
 
-    # 既没有倒计时、也没有「免」入口：多半是被误触拉进了广告落地页（App 内 WebView）
+    # 既没有倒计时、也没有「免」入口：多半是被误触拉进了广告落地页（App 内 WebView）。
+    # 但刚点进广告的几秒内广告页可能还没渲染出倒计时/广告标识，此时不能按返回，
+    # 否则会把广告退掉、白丢一次领取机会，所以在宽限期内只等待。
     if not exists(r"免", rect=top_right_rect(0.10)):
+        if time.time() - AD_ENTERED_AT < AD_GRACE:
+            log("广告页加载中，先等待")
+            return "waiting"
         log("不在广告流程、也不见「免」入口，按返回键退出落地页")
         try:
             action.Key.back()

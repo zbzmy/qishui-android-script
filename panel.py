@@ -41,6 +41,26 @@ STATE = {
     "updated": 0,
 }
 _SEEN = set()
+RUN_STARTED = 0.0        # 本轮开始时间戳：早于它的日志不再参与统计
+
+
+def parse_log_time(s):
+    """尽量解析设备日志时间；解析不了返回 None（不过滤）"""
+    s = (s or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%m-%d %H:%M:%S", "%H:%M:%S"):
+        try:
+            t = time.strptime(s, fmt)
+            if fmt == "%H:%M:%S":
+                now = time.localtime()
+                t = time.struct_time((now.tm_year, now.tm_mon, now.tm_mday,
+                                      t.tm_hour, t.tm_min, t.tm_sec,
+                                      now.tm_wday, now.tm_yday, now.tm_isdst))
+            return time.mktime(t)
+        except Exception:
+            continue
+    return None
 
 
 # ---------------- 设备连接 ----------------
@@ -59,16 +79,22 @@ def collector():
             ensure_conn()
             STATE["connected"] = True
             lines = D.get_run_log(2.0) or []
+            added = 0
             with LOCK:
                 for item in lines:
                     msg = (item.get("msg") or "").strip()
                     if not msg:
+                        continue
+                    ts = parse_log_time(item.get("time"))
+                    # 设备可能把上一轮的旧日志再吐一遍；早于本轮的直接丢弃
+                    if ts is not None and RUN_STARTED and ts < RUN_STARTED - 300:
                         continue
                     key = (item.get("time"), msg)
                     if key in _SEEN:
                         continue
                     _SEEN.add(key)
                     STATE["logs"].append({"t": item.get("time") or "", "msg": msg})
+                    added += 1
                 if len(STATE["logs"]) > 600:
                     STATE["logs"] = STATE["logs"][-600:]
                     _SEEN.clear()
@@ -86,6 +112,8 @@ def collector():
                     STATE["running"] = False
             STATE["error"] = ""
             STATE["updated"] = time.time()
+            if added == 0:
+                time.sleep(0.4)   # 没新日志就歇一下，别空转打设备
         except Exception as e:
             STATE["connected"] = False
             STATE["error"] = "%s" % e
@@ -96,21 +124,27 @@ threading.Thread(target=collector, daemon=True).start()
 
 
 # ---------------- 参数读写 ----------------
+# name: (type, 匹配正则, 最小值, 最大值)
 PARAMS = {
-    "MAX_ROUNDS": (int, r"^MAX_ROUNDS\s*=\s*\d+"),
-    "MAX_IDLE_ROUNDS": (int, r"^MAX_IDLE_ROUNDS\s*=\s*\d+"),
-    "MAX_JUMP_RECOVER": (int, r"^MAX_JUMP_RECOVER\s*=\s*\d+"),
-    "AD_MAX_WAIT": (int, r"^AD_MAX_WAIT\s*=\s*\d+"),
+    "MAX_ROUNDS": (int, r"^MAX_ROUNDS\s*=\s*\d+", 1, 200),
+    "MAX_IDLE_ROUNDS": (int, r"^MAX_IDLE_ROUNDS\s*=\s*\d+", 1, 50),
+    "MAX_JUMP_RECOVER": (int, r"^MAX_JUMP_RECOVER\s*=\s*\d+", 1, 20),
+    "AD_MAX_WAIT": (int, r"^AD_MAX_WAIT\s*=\s*\d+", 20, 180),
 }
 
 
 def read_params():
     text = LOCAL_SRC.read_text(encoding="utf-8")
     out = {}
-    for name, (_, pat) in PARAMS.items():
+    for name, (_, pat, _lo, _hi) in PARAMS.items():
         m = re.search(pat, text, re.M)
         out[name] = int(re.search(r"\d+", m.group(0)).group(0)) if m else None
     return out
+
+
+def clamp_param(name, val):
+    _typ, _pat, lo, hi = PARAMS[name]
+    return max(lo, min(hi, int(val)))
 
 
 def write_params(values):
@@ -118,7 +152,8 @@ def write_params(values):
     for name, val in values.items():
         if name not in PARAMS:
             continue
-        text = re.sub(PARAMS[name][1], "%s = %d" % (name, int(val)), text, count=1, flags=re.M)
+        val = clamp_param(name, val)
+        text = re.sub(PARAMS[name][1], "%s = %d" % (name, val), text, count=1, flags=re.M)
     LOCAL_SRC.write_text(text, encoding="utf-8")
     upload()
     return read_params()
@@ -151,6 +186,7 @@ def api_state():
 
 @app.post("/api/start")
 def api_start():
+    global RUN_STARTED
     try:
         ensure_conn()
         try:
@@ -161,9 +197,13 @@ def api_start():
         D.upload_file(PROJECT, "__init__.py", LOCAL_SRC.read_bytes())
         D.run_project(PROJECT)
         with LOCK:
+            # 清掉上一轮的日志与计数，避免旧「已成功领取 N 次 / 结束：」污染本轮
+            STATE["logs"] = []
+            _SEEN.clear()
             STATE["running"] = True
             STATE["success"] = 0
             STATE["error"] = ""
+            RUN_STARTED = time.time()
         return jsonify({"ok": True})
     except Exception as e:
         with LOCK:
